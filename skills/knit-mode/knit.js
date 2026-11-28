@@ -77,7 +77,7 @@ const NAME_COLOURS = [
   [/pupil|iris/i, ['charcoal']],
   [/eye/i, ['cream']],
   [/mouth|lips|tongue/i, ['berry']],
-  [/nostril/i, ['charcoal']],
+  [/nostril|brow|lash/i, ['charcoal']],
   [/hat|cap|helmet/i, ['caramel', 'rust', 'navy']],
   [/handle|hilt|grip/i, ['chocolate']],
   [/guard/i, ['mustard']],
@@ -1221,44 +1221,33 @@ export class KnitMode {
     }
   }
 
-  // The box of the nearest big mesh (the head or body an eye or mouth sits on).
+  // The box of the part an eye or mouth sits on: the biggest mesh in the smallest group around it
+  // (the head, not the whole body; the bean's body for the bean).
   _nearestBig(mesh, root) {
-    const c = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
-    let best = null;
-    let bestD = Infinity;
-    root.traverse((o) => {
-      if (!o.isMesh || o === mesh || o.userData.knitInternal || /eye|pupil|iris|mouth|catchlight|brow|blush/i.test(o.name) || !o.visible) return;
-      const b = new THREE.Box3().setFromObject(o);
-      const size = b.getSize(new THREE.Vector3());
-      const vol = size.x * size.y * size.z;
-      if (vol <= 0) return;
-      const score = b.distanceToPoint(c) - Math.cbrt(vol) * 0.25;
-      if (score < bestD) {
-        bestD = score;
-        best = b;
-      }
-    });
-    return best;
+    const skip = /eye|pupil|iris|mouth|smile|catchlight|brow|blush|lid|tongue|nostril|tooth|teeth/i;
+    for (let scope = mesh.parent; scope; scope = scope.parent) {
+      let best = null;
+      let bestV = 0;
+      scope.traverse((o) => {
+        if (!o.isMesh || o === mesh || o.userData.knitInternal || skip.test(o.name) || !o.visible) return;
+        const b = new THREE.Box3().setFromObject(o);
+        const sz = b.getSize(new THREE.Vector3());
+        const v = sz.x * sz.y * sz.z;
+        if (v > bestV) {
+          bestV = v;
+          best = b;
+        }
+      });
+      if (best) return best;
+      if (scope === root) break;
+    }
+    return null;
   }
 
-  // Outward direction at an eye: from the nearest big mesh's centre (its axis, for capsules).
+  // Outward direction at an eye: from the centre of the part it sits on (its axis, for capsules).
   _outward(mesh, root) {
     const c = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
-    let best = null;
-    let bestD = Infinity;
-    root.traverse((o) => {
-      if (!o.isMesh || o === mesh || o.userData.knitInternal || /eye|pupil|iris|mouth/i.test(o.name) || !o.visible) return;
-      const b = new THREE.Box3().setFromObject(o);
-      const size = b.getSize(new THREE.Vector3());
-      const d = b.distanceToPoint(c);
-      const vol = size.x * size.y * size.z;
-      if (vol <= 0) return;
-      const score = d - Math.cbrt(vol) * 0.25;
-      if (score < bestD) {
-        bestD = score;
-        best = b;
-      }
-    });
+    const best = this._nearestBig(mesh, root);
     if (!best) return new THREE.Vector3(0, 0, 1).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()));
     const bc = best.getCenter(new THREE.Vector3());
     const size = best.getSize(new THREE.Vector3());
